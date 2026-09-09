@@ -1,13 +1,13 @@
 import pygame
 
 '''
-Robo UI
-This module is for additional UI elements that extend beyond the basic roboeyes, such as the energy bar.
+Energy UI
+This module is for energy related UI elements
 '''
 
-def draw_energy_bar(window, robo_eyes, x=24, y=24, segment_w=18, segment_h=10, gap=4):
-    tiers = robo_eyes.energy_tiers
-    filled_tier = robo_eyes.getEnergyTier()
+def draw_energy_bar(window, energy_state, x=24, y=24, segment_w=18, segment_h=10, gap=4):
+    tiers = energy_state.tiers
+    filled_tier = energy_state.get_tier()
     for i in range(tiers):
         rect = pygame.Rect(x + i * (segment_w + gap), y, segment_w, segment_h)
         t = i / max(1, tiers - 1)

@@ -3,6 +3,7 @@ import sqlite3
 from utils.helper import utc_now, next_due_at
 from dataclasses import dataclass, field
 import ui.roboeyes as r
+import pygame
 
 class MoodState:
     """Thread-safe mood state, shared between the API thread and the main loop.
@@ -48,6 +49,92 @@ class MoodState:
     def set_const(self, mood_const):
         """Convenience for callers that already have a roboeyes constant (r.ANGRY, etc.)."""
         self.set(self.MOOD_NAMES[mood_const])
+
+class EnergyState:
+    """Thread-safe energy state, shared between the API thread and the main loop.
+
+    This owns ALL energy logic: the current value, drain-over-time, gain on
+    completion, and tier bookkeeping. RoboEyes only ever renders whatever
+    value .set()/.tick()/.gain() last pushed to it via setEnergy() — it has
+    no drain/gain/tier logic of its own.
+
+    .get() and .get_tier() are safe to call from either thread.
+    .set(), .start_draining(), .stop_draining(), .gain(), and .tick() mutate
+    the bound RoboEyes instance directly, so they must only ever be called
+    from the main/pygame thread (i.e. from main.py's event loop, never from
+    inside an API route handler).
+
+    This class never touches the pygame event queue itself. tick() just
+    reports whether the tier dropped this frame (returning the new tier, or
+    None)
+    """
+
+    def __init__(self, robo_eyes=None, initial=1.0, tiers=4,
+                 drain_per_second=0.0167, gain_per_completion=0.35):
+        self.lock = threading.Lock()
+        self.robo_eyes = robo_eyes
+        self.tiers = max(1, tiers)
+        self.drain_per_second = drain_per_second
+        self.gain_per_completion = gain_per_completion
+        self._energy = initial
+        self._draining = False
+        self._last_tick = pygame.time.get_ticks()
+        self._tier = self._tier_for(initial)
+        if robo_eyes is not None:
+            robo_eyes.setEnergy(initial)
+
+    def get(self):
+        with self.lock:
+            return self._energy
+
+    def get_tier(self):
+        with self.lock:
+            return self._tier
+
+    def _tier_for(self, energy):
+        return min(self.tiers, max(0, int(energy * self.tiers)))
+
+    def _apply(self, energy):
+        self._energy = max(0.0, min(1.0, energy))
+        if self.robo_eyes is not None:
+            self.robo_eyes.setEnergy(self._energy)
+
+    def set(self, energy):
+        print('> [EnergyState] Setting energy to {}'.format(energy))
+        with self.lock:
+            self._apply(energy)
+            self._tier = self._tier_for(self._energy)
+
+    def start_draining(self):
+        with self.lock:
+            self._last_tick = pygame.time.get_ticks()
+            self._draining = True
+
+    def stop_draining(self):
+        with self.lock:
+            self._draining = False
+
+    def gain(self, amount=None):
+        amount = self.gain_per_completion if amount is None else amount
+        with self.lock:
+            self._apply(self._energy + amount)
+            self._tier = self._tier_for(self._energy)
+
+    def tick(self, current_time=None):
+        """Advances drain based on elapsed time. Call once per frame from
+        the main loop (e.g. via actions.update_energy()). Returns the new
+        tier if it just dropped below the previous tier, else None."""
+        current_time = pygame.time.get_ticks() if current_time is None else current_time
+        with self.lock:
+            if self._draining:
+                dt = (current_time - self._last_tick) / 1000.0
+                self._apply(self._energy - self.drain_per_second * dt)
+            self._last_tick = current_time
+
+            new_tier = self._tier_for(self._energy)
+            dropped = new_tier if new_tier < self._tier else None
+            self._tier = new_tier
+            return dropped
 
 
 class ReminderStore:

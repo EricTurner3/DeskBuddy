@@ -27,9 +27,6 @@ SW = 6  # South-west, bottom left
 W = 7   # West, middle left
 NW = 8  # North-west, top left
 
-# events that roboeyes can post to the pygame event queue
-ROBO_TIER_DROPPED = pygame.event.custom_type() # pygame.USEREVENT + 3
-
 
 class RoboEyes:
     def __init__(self, draw_surface, width=320, height=240, frame_rate=50, energy_tiers=4):
@@ -62,14 +59,8 @@ class RoboEyes:
         self.wobble_animation_duration = 400  # in milliseconds
         self.wobble_toggle = True
 
-        # Energy / Draining State
-        self.energy_tiers = max(1, energy_tiers)
+        # Energy
         self.energy = 1.0  # 1.0 = fully calm, 0.0 = fully drained (angry)
-        self.energy_drain_per_second = 0.05   # ~20s to fully drain
-        self.energy_gain_per_completion = 0.35
-        self._energy_draining = False
-        self._energy_last_tick = pygame.time.get_ticks()
-        self._energy_tier = self.energy_tiers
 
         # Eye Geometry
         self.space_between_default = 10  # Reduced space for larger eyes
@@ -288,41 +279,8 @@ class RoboEyes:
         self.vFlicker = flicker_bit
         self.vFlicker_amplitude = amplitude
 
-    # energy setters
-    def setEnergyTiers(self, tiers):
-        self.energy_tiers = max(1, tiers)
-        self._energy_tier = min(self._energy_tier, self.energy_tiers)
-
-    def setEnergyDrainRate(self, per_second):
-        self.energy_drain_per_second = per_second
-
-    def setEnergyGain(self, amount):
-        self.energy_gain_per_completion = amount
-
-    def startDraining(self):
-        self._energy_last_tick = pygame.time.get_ticks()
-        self._energy_draining = True
-
-    def stopDraining(self):
-        self._energy_draining = False
-
-    def gainEnergy(self, amount=None):
-        amount = self.energy_gain_per_completion if amount is None else amount
-        self.energy = min(1.0, self.energy + amount)
-
-    def getEnergyTier(self):
-        return self._energy_tier
-
-    def _update_energy(self, current_time):
-        if self._energy_draining:
-            dt = (current_time - self._energy_last_tick) / 1000.0
-            self.energy = max(0.0, self.energy - self.energy_drain_per_second * dt)
-        self._energy_last_tick = current_time
-
-        tier = min(self.energy_tiers, max(0, int(self.energy * self.energy_tiers)))
-        if tier < self._energy_tier:
-            pygame.event.post(pygame.event.Event(ROBO_TIER_DROPPED, tier=tier))
-        self._energy_tier = tier
+    def setEnergy(self, energy):
+        self.energy = max(0.0, min(1.0, energy))
 
     @staticmethod
     def _lerp_color(color_a, color_b, t):
@@ -378,7 +336,6 @@ class RoboEyes:
     # Drawing Methods
     def drawEyes(self):
         current_time = pygame.time.get_ticks()
-        self._update_energy(current_time)
 
         # Pre-Calculations
         if self.curious:

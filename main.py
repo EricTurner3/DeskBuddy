@@ -6,31 +6,32 @@ import core.state as state
 import core.actions as actions
 import core.attention as a
 import core.weather as w
+import core.events as ev
 import ui.status_bar as status_bar
 import ui.panel as panel
 import ui.blurb as blurb
-import ui.robo as robo
+import ui.energy as energy
 import ui.roboeyes as r
 import ui.toast as toast
 
-def advance_toast_queue(toast_state, mood_state, robo_eyes, attention, base_mood, mood_change):
+
+def advance_toast_queue(toast_state, mood_state, energy_state, attention, base_mood, mood_change):
     """Fires once the happy-period timer elapses after a completion: dismiss
     the current toast, pop the next pending reminder if any, and update
-    mood/energy/attention accordingly. Pure state mutation, no drawing."""
+    mood/energy/attention accordingly."""
     if not (toast_state.active_reminder and toast_state.toast_completed
             and pygame.time.get_ticks() >= toast_state.happy_until):
         return
 
     mood_state.set(base_mood, sound=mood_change)
     toast_state.active_reminder = toast_state.pending_reminders.pop(0) if toast_state.pending_reminders else None
+    # if there is another due reminder in queue, reset toast and energy state
     if toast_state.active_reminder:
         toast_state.toast_started = pygame.time.get_ticks()
         toast_state.toast_completed = False
-        robo_eyes.startDraining()
+        energy_state.start_draining()
         attention.focus("bottom-right")
     else:
-        robo_eyes.stopDraining()
-        robo_eyes.gainEnergy()
         if not toast_state.flash_toast:
             attention.release()
 
@@ -104,6 +105,7 @@ def main():
     robo_eyes.on_move = lambda x, y: movement.play()
     robo_eyes.on_blink = lambda: blink.play()
     mood_state = state.MoodState(robo_eyes=robo_eyes, initial=base_mood)
+    energy_state = state.EnergyState(robo_eyes=robo_eyes, initial=1.0, tiers=4)
 
     attention = a.AttentionController(robo_eyes)
 
@@ -112,7 +114,7 @@ def main():
     api_server = api.run_api(store, mood_state)
     stop_scheduler = threading.Event()
     threading.Thread(
-        target=actions.run_reminder_scheduler,
+        target=ev.run_reminder_scheduler,
         args=(store, stop_scheduler),
         daemon=True,
     ).start()
@@ -161,7 +163,7 @@ def main():
                     toast_state.toast_started = pygame.time.get_ticks()
                     toast_state.toast_completed = False
                     toast_due.play()
-                    robo_eyes.startDraining()
+                    energy_state.start_draining()
                     attention.focus("bottom-right")
                 else:
                     toast_state.pending_reminders.append(event.reminder)
@@ -174,16 +176,20 @@ def main():
                 attention.focus("bottom-left") 
                 panel_state.reminders = store.list()
 
-            # handle reminder completed event from api
-            if event.type == api.REMINDER_COMPLETED and toast_state.active_reminder and event.reminder_id == toast_state.active_reminder["id"]:
-                toast_state.toast_completed = True
+            # handle reminder completed event
+            if event.type == api.REMINDER_COMPLETED: # and toast_state.active_reminder and event.reminder_id == toast_state.active_reminder["id"]:
+                # only mark the active reminder as completed if the event's reminder_id matches the active reminder's id
+                if toast_state.active_reminder and event.reminder_id == toast_state.active_reminder["id"]:
+                    toast_state.toast_completed = True
+
                 completed_toast.play()
                 toast_state.happy_until = pygame.time.get_ticks() + 2500
                 mood_state.set("happy", sound=mood_change)
                 panel_state.reminders = store.list() # refresh the panel reminders list
-                robo_eyes.gainEnergy() # refill energy on completion of a reminder
+                energy_state.stop_draining()
+                energy_state.gain()
 
-            if event.type == r.ROBO_TIER_DROPPED:
+            if event.type == ev.ENERGY_TIER_DROPPED:
                 looking_right = attention.target_fraction and attention.target_fraction[0] >= 0.5
                 corner = "top-left" if looking_right else "top-right"
                 blurb.start_blurb(blurb_state, corner=corner)
@@ -215,10 +221,10 @@ def main():
                 checkmark_rect = toast.get_checkmark_rect(screen_width, screen_height)
                 if checkmark_rect.collidepoint(event.pos):
                     # post an REMINDER_COMPLETED event to handle the completion of the active reminder
-                    actions.complete_reminder(store, toast_state.active_reminder["id"])
+                    ev.complete_reminder(store, toast_state.active_reminder["id"])
 
             # handle mood change event
-            if event.type == api.MOOD_CHANGED:
+            if event.type == ev.MOOD_CHANGED:
                 base_mood = event.mood
                 # this allows for the API to change the default idle mood (no active reminder is present)
                 if toast_state.active_reminder is None:
@@ -228,8 +234,9 @@ def main():
         State Transitions — timer-driven mutations (not tied to a discrete
         pygame event, but not drawing either; runs once per frame)
         '''
-        advance_toast_queue(toast_state, mood_state, robo_eyes, attention, base_mood, mood_change)
+        advance_toast_queue(toast_state, mood_state, energy_state, attention, base_mood, mood_change)
         expire_flash_toast(toast_state, attention)
+        ev.update_energy(energy_state)
 
         '''
         Update & Draw — no state mutation below this point, only system
@@ -273,7 +280,7 @@ def main():
         )
         panel.draw_panel_tab(window, screen_width, screen_height, panel_state.open)
 
-        robo.draw_energy_bar(window, robo_eyes)
+        energy.draw_energy_bar(window, energy_state)
 
         blurb.update_blurb(blurb_state, char_sound=blurb_tick)
         blurb.draw_blurb(window, blurb_state, robo_eyes, screen_width, screen_height, blurb_font)
