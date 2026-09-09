@@ -1,6 +1,5 @@
 import pygame
 import random
-from dataclasses import dataclass
 
 CHARS_PER_SECOND = 24
 HOLD_MS = 1800          # how long it stays fully visible after typing finishes
@@ -15,6 +14,14 @@ REINFORCEMENT_BLURBS = [
     "You can do this!",
     "No rush — you've got this.",
     "Small steps still count.",
+    "Taking care of it now will feel so good.",
+    "A late start is still a start.",
+    "Progress over perfection, always.",
+    "Future You will thank you for finishing this.",
+    "Five minutes now saves a headache later.",
+    "Cross it off and clear your mind.",
+    "Still on the to-do list, still totally doable.",
+    "Defeat the task, claim the dopamine.",
 ]
 
 
