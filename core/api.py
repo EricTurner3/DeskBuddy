@@ -9,6 +9,8 @@ from urllib.parse import urlparse
 
 from core.events import REMINDER_DUE, REMINDER_COMPLETED, MOOD_CHANGED, REMINDER_CREATED
 import core.actions as actions
+import core.events as ev
+from core.rumble import PATTERNS as RUMBLE_PATTERNS
 
 class Router:
     """Minimal FastAPI-style router for BaseHTTPRequestHandler.
@@ -165,6 +167,16 @@ def set_mood(handler):
 @router.get("/mood")
 def get_mood(handler):
     handler._send_json(200, {"mood": handler.mood_state.get()})
+
+'''
+    dev/test hook: rumbles the connected controller (if any)
+    optional JSON payload like {"pattern": "reminder"}; defaults to "test"
+'''
+@router.post("/rumble")
+def rumble(handler):
+    payload = handler._read_json()
+    pattern = ev.request_rumble(payload.get("pattern"), RUMBLE_PATTERNS)
+    handler._send_json(200, {"pattern": pattern})
 
 def run_api(store, mood_state, host="0.0.0.0", port=8765):
     APIHandler.store = store # load the ReminderStore state so it can be referenced by other calls

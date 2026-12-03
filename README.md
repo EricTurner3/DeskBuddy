@@ -64,6 +64,24 @@ curl -X POST http://127.0.0.1:8765/reminders \
 The green checkmark on the toast completes the reminder and makes the eyes
 happy briefly before returning them to the default mood.
 
+### Controller Rumble
+
+If a known controller (listed by USB vendor/product id in `KNOWN_CONTROLLERS`
+in `core/rumble.py`) is plugged in, it vibrates when a reminder goes off.
+
+```bash
+# list connected controllers with their vid:pid and test-rumble a known one
+python -m core.rumble
+
+# trigger a rumble while main.py is running ("test" or "reminder")
+curl -X POST http://127.0.0.1:8765/rumble \
+   -H 'Content-Type: application/json' \
+   -d '{"pattern":"reminder"}'
+```
+
+On Linux the user running DeskBuddy needs read/write access to the controller's
+`/dev/input/event*` device (usually via the `input` group) for rumble to work.
+
 ---
 
 ## License

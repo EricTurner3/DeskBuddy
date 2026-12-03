@@ -11,6 +11,7 @@ REMINDER_COMPLETED = pygame.event.custom_type()
 MOOD_CHANGED = pygame.event.custom_type()
 REMINDER_CREATED = pygame.event.custom_type()
 ENERGY_TIER_DROPPED = pygame.event.custom_type()
+RUMBLE_REQUESTED = pygame.event.custom_type()
 
 def complete_reminder(store, reminder_id):
     """Marks a reminder complete (and, if recurring, spawns the next
@@ -74,4 +75,12 @@ def update_energy(energy_state):
     if dropped_tier is not None:
         pygame.event.post(pygame.event.Event(ENERGY_TIER_DROPPED, tier=dropped_tier))
     return dropped_tier
- 
+
+def request_rumble(pattern, valid_patterns):
+    """Validates and requests a controller rumble by posting RUMBLE_REQUESTED.
+    The controller itself is driven from the main thread in main.py."""
+    pattern = str(pattern or "test").strip().lower()
+    if pattern not in valid_patterns:
+        raise ValueError(f"pattern must be one of {sorted(valid_patterns)}")
+    pygame.event.post(pygame.event.Event(RUMBLE_REQUESTED, pattern=pattern))
+    return pattern

@@ -14,6 +14,7 @@ import ui.blurb as blurb
 import ui.energy as energy
 import ui.roboeyes as r
 import ui.toast as toast
+import core.rumble as rumble
 
 
 # resolve asset paths relative to this file so launching from another cwd works
@@ -114,6 +115,7 @@ def main():
     energy_state = state.EnergyState(robo_eyes=robo_eyes, initial=1.0, tiers=4)
 
     attention = a.AttentionController(robo_eyes)
+    rumbler = rumble.RumbleController()  # optional controller vibration for due reminders
 
     clock = pygame.time.Clock()
     store = state.ReminderStore(os.path.join(BASE_DIR, "reminders.db"))
@@ -156,6 +158,8 @@ def main():
         Event Handling — discrete triggers (pygame events, user input)
         '''
         for event in pygame.event.get():
+            rumbler.handle_event(event)
+
             if event.type == pygame.QUIT:
                 stop_scheduler.set()
                 stop_weather.set()
@@ -169,6 +173,7 @@ def main():
                     toast_state.toast_started = pygame.time.get_ticks()
                     toast_state.toast_completed = False
                     toast_due.play()
+                    rumbler.play("reminder")
                     energy_state.start_draining()
                     attention.focus("bottom-right")
                 else:
@@ -189,6 +194,7 @@ def main():
                     toast_state.toast_completed = True
 
                 completed_toast.play()
+                rumbler.stop()
                 toast_state.happy_until = pygame.time.get_ticks() + 2500
                 mood_state.set("happy", sound=mood_change)
                 panel_state.reminders = store.list() # refresh the panel reminders list
@@ -229,6 +235,10 @@ def main():
                     # post an REMINDER_COMPLETED event to handle the completion of the active reminder
                     ev.complete_reminder(store, toast_state.active_reminder["id"])
 
+            # handle rumble test event from the API
+            if event.type == ev.RUMBLE_REQUESTED:
+                rumbler.play(event.pattern)
+
             # handle mood change event
             if event.type == ev.MOOD_CHANGED:
                 base_mood = event.mood
@@ -250,6 +260,7 @@ def main():
         '''
         robo_eyes.update()
         attention.update()
+        rumbler.update()
 
         window.fill(r.BGCOLOR)
         window.blit(draw_surface, (draw_surface.get_rect(center=window.get_rect().center)))
