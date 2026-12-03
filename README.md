@@ -33,6 +33,15 @@ Desk Buddy is a python based application meant for raspberry pi with a touch scr
 ---
 
 
+## Dashboard
+
+While `main.py` is running, open `http://<deskbuddy-ip>:8765/dashboard` from any
+browser on your network to add, complete and delete reminders, change the face's
+mood, and test controller rumble. The page lives in `web/dashboard.html` and is
+re-read on each request, so edits show up on refresh without restarting.
+
+---
+
 ## API Reference
 
 When `main.py` is running, a local reminder API listens on `0.0.0.0:8765`.

@@ -119,7 +119,7 @@ def main():
 
     clock = pygame.time.Clock()
     store = state.ReminderStore(os.path.join(BASE_DIR, "reminders.db"))
-    api_server = api.run_api(store, mood_state)
+    api_server = api.run_api(store, mood_state, rumbler)
     stop_scheduler = threading.Event()
     threading.Thread(
         target=ev.run_reminder_scheduler,

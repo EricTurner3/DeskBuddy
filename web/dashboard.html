@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeskBuddy</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1c1f24; --muted: #6b7280;
+    --border: #e3e5e9; --accent: #2f7de1; --accent-text: #ffffff;
+    --ok: #1f9d55; --danger: #d64545; --chip: #eef1f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111316; --card: #1a1d22; --text: #e7e9ec; --muted: #9aa1ab;
+      --border: #2a2e35; --accent: #4c94ef; --accent-text: #0b0d10;
+      --ok: #3cc178; --danger: #ef6b6b; --chip: #242830;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .status { font-size: 13px; color: var(--muted); }
+  .status.err { color: var(--danger); }
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  label.grow { flex: 1 1 220px; }
+  input, select, button { font: inherit; color: var(--text); }
+  input, select {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 0;
+  }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button {
+    border: 1px solid var(--border); background: var(--chip); border-radius: 8px;
+    padding: 8px 14px; cursor: pointer;
+  }
+  button:hover { filter: brightness(.96); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.icon { padding: 6px 10px; font-size: 13px; }
+  button.ok { color: var(--ok); }
+  button.danger { color: var(--danger); }
+  .tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+  .tabs button { border: 0; border-radius: 0; background: transparent; }
+  .tabs button.active { background: var(--accent); color: var(--accent-text); }
+  .hidden { display: none !important; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+  li:first-child { border-top: 0; }
+  .r-main { flex: 1; min-width: 0; }
+  .r-title { font-weight: 600; overflow-wrap: anywhere; }
+  .r-meta { font-size: 13px; color: var(--muted); }
+  .r-meta .due { color: var(--danger); font-weight: 600; }
+  .r-actions { display: flex; gap: 6px; }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
+  .moods, .patterns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .moods button { text-transform: capitalize; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid section { margin-bottom: 0; }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  #toast {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+    background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px;
+    font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>DeskBuddy</h1>
+    <span id="status" class="status">connecting…</span>
+  </header>
+
+  <section>
+    <h2>New reminder</h2>
+    <div class="tabs" role="tablist">
+      <button type="button" data-mode="delay" class="active">In…</button>
+      <button type="button" data-mode="at">At time</button>
+    </div>
+    <form id="new-form" class="row">
+      <label class="grow">Title
+        <input id="title" required placeholder="Drink water" autocomplete="off">
+      </label>
+      <label id="delay-field">In
+        <span class="row">
+          <input id="delay" type="number" min="0" step="any" value="30" style="width: 80px">
+          <select id="delay-unit">
+            <option value="1">sec</option>
+            <option value="60" selected>min</option>
+            <option value="3600">hr</option>
+          </select>
+        </span>
+      </label>
+      <label id="at-field" class="hidden">At
+        <input id="at" type="datetime-local">
+      </label>
+      <label>Repeat every
+        <span class="row">
+          <input id="repeat" type="number" min="0" step="any" placeholder="—" style="width: 70px">
+          <select id="repeat-unit">
+            <option value="60">min</option>
+            <option value="3600" selected>hr</option>
+            <option value="86400">day</option>
+          </select>
+        </span>
+      </label>
+      <button class="primary" type="submit">Add</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Reminders</h2>
+    <ul id="reminders"><li class="empty">Loading…</li></ul>
+  </section>
+
+  <div class="grid">
+    <section>
+      <h2>Face</h2>
+      <div id="moods" class="moods"></div>
+    </section>
+    <section>
+      <h2>Controller</h2>
+      <p id="controller" class="muted">Checking…</p>
+      <div id="patterns" class="patterns"></div>
+    </section>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let mode = "delay";
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`);
+  return data;
+}
+
+function toast(message) {
+  const el = $("toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+
+function setStatus(ok, text) {
+  $("status").textContent = text;
+  $("status").classList.toggle("err", !ok);
+}
+
+function relative(iso) {
+  const secs = (new Date(iso) - Date.now()) / 1000;
+  if (secs <= 0) return null;
+  const m = Math.floor(secs / 60);
+  if (m < 1) return "in under a minute";
+  if (m < 60) return `in ${m}m`;
+  const h = Math.floor(m / 60), rm = m % 60;
+  if (h < 24) return rm ? `in ${h}h ${rm}m` : `in ${h}h`;
+  return `in ${Math.floor(h / 24)}d`;
+}
+
+function every(seconds) {
+  if (seconds % 86400 === 0) return `${seconds / 86400}d`;
+  if (seconds % 3600 === 0) return `${seconds / 3600}h`;
+  if (seconds % 60 === 0) return `${seconds / 60}m`;
+  return `${seconds}s`;
+}
+
+function renderReminders(reminders) {
+  const list = $("reminders");
+  list.replaceChildren();
+  if (!reminders.length) {
+    list.innerHTML = '<li class="empty">No upcoming reminders.</li>';
+    return;
+  }
+  for (const r of reminders) {
+    const li = document.createElement("li");
+    const rel = relative(r.due_at);
+    const when = new Date(r.due_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    li.innerHTML = `
+      <div class="r-main">
+        <div class="r-title"></div>
+        <div class="r-meta">${rel ? rel : '<span class="due">due now</span>'} · ${when}${r.recurrence_seconds ? ` · repeats every ${every(r.recurrence_seconds)}` : ""}</div>
+      </div>
+      <div class="r-actions">
+        <button class="icon ok" title="Complete">✓ Done</button>
+        <button class="icon danger" title="Delete">Delete</button>
+      </div>`;
+    li.querySelector(".r-title").textContent = r.title;
+    const [done, del] = li.querySelectorAll("button");
+    done.onclick = () => act(() => api("POST", `/reminders/${r.id}/complete`), "Completed");
+    del.onclick = () => confirm(`Delete "${r.title}"?`) && act(() => api("DELETE", `/reminders/${r.id}`), "Deleted");
+    list.append(li);
+  }
+}
+
+function renderMood({ mood, moods }) {
+  const box = $("moods");
+  box.replaceChildren(...moods.map((name) => {
+    const b = document.createElement("button");
+    b.textContent = name;
+    b.classList.toggle("active", name === mood);
+    b.onclick = () => act(() => api("POST", "/mood", { mood: name }), `Mood: ${name}`);
+    return b;
+  }));
+}
+
+function renderRumble({ connected, controller, patterns }) {
+  $("controller").textContent = connected ? `Connected: ${controller}` : "No known controller connected.";
+  $("patterns").replaceChildren(...patterns.map((name) => {
+    const b = document.createElement("button");
+    b.textContent = `Rumble: ${name}`;
+    b.disabled = !connected;
+    b.onclick = () => act(() => api("POST", "/rumble", { pattern: name }), `Rumbling (${name})`);
+    return b;
+  }));
+}
+
+async function refresh() {
+  try {
+    const [reminders, mood, rumble] = await Promise.all([
+      api("GET", "/reminders"), api("GET", "/mood"), api("GET", "/rumble"),
+    ]);
+    renderReminders(reminders);
+    renderMood(mood);
+    renderRumble(rumble);
+    setStatus(true, `updated ${new Date().toLocaleTimeString([], { timeStyle: "short" })}`);
+  } catch (e) {
+    setStatus(false, `offline: ${e.message}`);
+  }
+}
+
+async function act(fn, message) {
+  try {
+    await fn();
+    toast(message);
+  } catch (e) {
+    toast(`Error: ${e.message}`);
+  }
+  // the API posts events to the main loop; give it a beat before re-reading
+  setTimeout(refresh, 300);
+}
+
+document.querySelectorAll(".tabs button").forEach((b) => {
+  b.onclick = () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
+    $("delay-field").classList.toggle("hidden", mode !== "delay");
+    $("at-field").classList.toggle("hidden", mode !== "at");
+  };
+});
+
+$("new-form").onsubmit = (e) => {
+  e.preventDefault();
+  const body = { title: $("title").value.trim() };
+  if (mode === "delay") {
+    body.delay_seconds = Number($("delay").value) * Number($("delay-unit").value);
+  } else {
+    if (!$("at").value) return toast("Pick a time");
+    body.due_at = new Date($("at").value).toISOString(); // local time -> UTC
+  }
+  const repeat = Number($("repeat").value);
+  if (repeat > 0) body.recurrence_seconds = Math.round(repeat * Number($("repeat-unit").value));
+  act(async () => {
+    await api("POST", "/reminders", body);
+    $("title").value = "";
+  }, "Reminder added");
+};
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
