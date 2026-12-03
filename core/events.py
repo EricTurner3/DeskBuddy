@@ -4,7 +4,7 @@ This module allows the API or other modules to post events to the main loop to b
 """
 import pygame
 from datetime import timedelta
-from utils.helper import utc_now, parse_due_at
+from utils.helper import utc_now, parse_due_at, parse_active_days, parse_active_hours
 
 REMINDER_DUE = pygame.event.custom_type()
 REMINDER_COMPLETED = pygame.event.custom_type()
@@ -25,7 +25,8 @@ def complete_reminder(store, reminder_id):
     return reminder
 
 
-def create_reminder(store, title, due_at=None, delay_seconds=None, recurrence_seconds=None):
+def create_reminder(store, title, due_at=None, delay_seconds=None, recurrence_seconds=None,
+                    active_days=None, active_start=None, active_end=None):
     """Creates a reminder and posts REMINDER_CREATED.
     Raises ValueError on bad input — same validation regardless of caller."""
     title = str(title or "").strip()
@@ -42,7 +43,11 @@ def create_reminder(store, title, due_at=None, delay_seconds=None, recurrence_se
         if recurrence_seconds <= 0:
             raise ValueError("recurrence_seconds must be positive")
 
-    reminder = store.create(title, resolved_due_at, recurrence_seconds)
+    # optional local-time window the reminder may fire in, e.g. Mon-Fri 09:00-16:00
+    active_days = parse_active_days(active_days)
+    active_start, active_end = parse_active_hours(active_start, active_end)
+
+    reminder = store.create(title, resolved_due_at, recurrence_seconds, active_days, active_start, active_end)
     pygame.event.post(pygame.event.Event(REMINDER_CREATED, reminder=reminder))
     return reminder
 

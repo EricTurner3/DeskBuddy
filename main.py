@@ -14,7 +14,7 @@ import ui.blurb as blurb
 import ui.energy as energy
 import ui.roboeyes as r
 import ui.toast as toast
-import core.rumble as rumble
+import core.controller as gamepad
 
 
 # resolve asset paths relative to this file so launching from another cwd works
@@ -115,11 +115,11 @@ def main():
     energy_state = state.EnergyState(robo_eyes=robo_eyes, initial=1.0, tiers=4)
 
     attention = a.AttentionController(robo_eyes)
-    rumbler = rumble.RumbleController()  # optional controller vibration for due reminders
+    controller = gamepad.Controller()  # optional controller: rumble on due reminders, buttons for actions
 
     clock = pygame.time.Clock()
     store = state.ReminderStore(os.path.join(BASE_DIR, "reminders.db"))
-    api_server = api.run_api(store, mood_state, rumbler)
+    api_server = api.run_api(store, mood_state, controller)
     stop_scheduler = threading.Event()
     threading.Thread(
         target=ev.run_reminder_scheduler,
@@ -158,7 +158,11 @@ def main():
         Event Handling — discrete triggers (pygame events, user input)
         '''
         for event in pygame.event.get():
-            rumbler.handle_event(event)
+            button = controller.handle_event(event)  # name of a controller button pressed, if any
+
+            # handle controller A button as a tap on the toast checkmark
+            if button == "a" and toast_state.active_reminder and not toast_state.toast_completed:
+                ev.complete_reminder(store, toast_state.active_reminder["id"])
 
             if event.type == pygame.QUIT:
                 stop_scheduler.set()
@@ -173,7 +177,7 @@ def main():
                     toast_state.toast_started = pygame.time.get_ticks()
                     toast_state.toast_completed = False
                     toast_due.play()
-                    rumbler.play("reminder")
+                    controller.play("reminder")
                     energy_state.start_draining()
                     attention.focus("bottom-right")
                 else:
@@ -194,7 +198,7 @@ def main():
                     toast_state.toast_completed = True
 
                 completed_toast.play()
-                rumbler.stop()
+                controller.stop()
                 toast_state.happy_until = pygame.time.get_ticks() + 2500
                 mood_state.set("happy", sound=mood_change)
                 panel_state.reminders = store.list() # refresh the panel reminders list
@@ -237,7 +241,7 @@ def main():
 
             # handle rumble test event from the API
             if event.type == ev.RUMBLE_REQUESTED:
-                rumbler.play(event.pattern)
+                controller.play(event.pattern)
 
             # handle mood change event
             if event.type == ev.MOOD_CHANGED:
@@ -260,7 +264,7 @@ def main():
         '''
         robo_eyes.update()
         attention.update()
-        rumbler.update()
+        controller.update()
 
         window.fill(r.BGCOLOR)
         window.blit(draw_surface, (draw_surface.get_rect(center=window.get_rect().center)))

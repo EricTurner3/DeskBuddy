@@ -61,6 +61,9 @@
   .r-actions { display: flex; gap: 6px; }
   .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
   .moods, .patterns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .window { align-items: center; margin-top: 12px; }
+  .days { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .days button { padding: 6px 8px; font-size: 13px; min-width: 40px; }
   .moods button { text-transform: capitalize; }
   .muted { color: var(--muted); font-size: 13px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -116,6 +119,16 @@
       </label>
       <button class="primary" type="submit">Add</button>
     </form>
+    <div class="row window">
+      <span class="muted">Only on</span>
+      <div id="days" class="days"></div>
+      <span class="muted">between</span>
+      <input id="win-start" type="time" aria-label="Window start">
+      <span class="muted">and</span>
+      <input id="win-end" type="time" aria-label="Window end">
+      <button type="button" id="weekdays" class="icon">Weekdays 9–4</button>
+      <button type="button" id="clear-window" class="icon">Any time</button>
+    </div>
   </section>
 
   <section>
@@ -183,6 +196,34 @@ function every(seconds) {
   return `${seconds}s`;
 }
 
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const selectedDays = new Set();
+
+function renderDays() {
+  $("days").replaceChildren(...DAYS.map((name, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = name;
+    b.classList.toggle("active", selectedDays.has(i));
+    b.onclick = () => {
+      selectedDays.has(i) ? selectedDays.delete(i) : selectedDays.add(i);
+      renderDays();
+    };
+    return b;
+  }));
+}
+
+function windowText(r) {
+  if (!r.active_days && !r.active_start) return "";
+  let days = "";
+  if (r.active_days) {
+    const d = r.active_days.join(",");
+    days = d === "0,1,2,3,4" ? "weekdays" : d === "5,6" ? "weekends" : r.active_days.map((i) => DAYS[i]).join(" ");
+  }
+  const hours = r.active_start ? `${r.active_start}–${r.active_end}` : "";
+  return ` · only ${[days, hours].filter(Boolean).join(" ")}`;
+}
+
 function renderReminders(reminders) {
   const list = $("reminders");
   list.replaceChildren();
@@ -197,7 +238,7 @@ function renderReminders(reminders) {
     li.innerHTML = `
       <div class="r-main">
         <div class="r-title"></div>
-        <div class="r-meta">${rel ? rel : '<span class="due">due now</span>'} · ${when}${r.recurrence_seconds ? ` · repeats every ${every(r.recurrence_seconds)}` : ""}</div>
+        <div class="r-meta">${rel ? rel : '<span class="due">due now</span>'} · ${when}${r.recurrence_seconds ? ` · repeats every ${every(r.recurrence_seconds)}` : ""}${windowText(r)}</div>
       </div>
       <div class="r-actions">
         <button class="icon ok" title="Complete">✓ Done</button>
@@ -278,12 +319,31 @@ $("new-form").onsubmit = (e) => {
   }
   const repeat = Number($("repeat").value);
   if (repeat > 0) body.recurrence_seconds = Math.round(repeat * Number($("repeat-unit").value));
+  if (selectedDays.size) body.active_days = [...selectedDays].sort();
+  if ($("win-start").value || $("win-end").value) {
+    body.active_start = $("win-start").value;
+    body.active_end = $("win-end").value;
+  }
   act(async () => {
     await api("POST", "/reminders", body);
     $("title").value = "";
   }, "Reminder added");
 };
 
+$("weekdays").onclick = () => {
+  selectedDays.clear();
+  [0, 1, 2, 3, 4].forEach((d) => selectedDays.add(d));
+  $("win-start").value = "09:00";
+  $("win-end").value = "16:00";
+  renderDays();
+};
+$("clear-window").onclick = () => {
+  selectedDays.clear();
+  $("win-start").value = $("win-end").value = "";
+  renderDays();
+};
+
+renderDays();
 refresh();
 setInterval(refresh, 5000);
 </script>

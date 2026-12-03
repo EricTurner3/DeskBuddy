@@ -67,20 +67,33 @@ curl -X POST http://127.0.0.1:8765/reminders \
    -d '{"title":"Drink water","delay_seconds":3600}'
 ```
 
+To limit when a reminder fires, add an active window in DeskBuddy's local time.
+Any due time outside it is pushed to the next opening, so this one fires hourly
+9am–4pm on weekdays, then jumps from Friday 4pm to Monday 9am:
+
+```bash
+curl -X POST http://127.0.0.1:8765/reminders \
+   -H 'Content-Type: application/json' \
+   -d '{"title":"Drink water","due_at":"2026-12-07T09:00:00-05:00","recurrence_seconds":3600,
+        "active_days":["mon","tue","wed","thu","fri"],"active_start":"09:00","active_end":"16:00"}'
+```
+
 - `GET /reminders` lists incomplete reminders ordered by due time.
 - `POST /reminders/{id}/complete` completes a reminder through the API.
 
-The green checkmark on the toast completes the reminder and makes the eyes
-happy briefly before returning them to the default mood.
+The green checkmark on the toast (or the controller's A button) completes the
+reminder and makes the eyes happy briefly before returning them to the default mood.
 
-### Controller Rumble
+### Controller
 
 If a known controller (listed by USB vendor/product id in `KNOWN_CONTROLLERS`
-in `core/rumble.py`) is plugged in, it vibrates when a reminder goes off.
+in `core/controller.py`) is plugged in, it vibrates when a reminder goes off,
+and pressing **A** completes the reminder on screen.
 
 ```bash
-# list connected controllers with their vid:pid and test-rumble a known one
-python -m core.rumble
+# list connected controllers with their vid:pid, test-rumble a known one,
+# and print the names of buttons you press for 10 seconds
+python -m core.controller
 
 # trigger a rumble while main.py is running ("test" or "reminder")
 curl -X POST http://127.0.0.1:8765/rumble \

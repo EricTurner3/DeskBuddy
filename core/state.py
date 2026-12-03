@@ -1,7 +1,7 @@
 import threading
 import sqlite3
 import os
-from utils.helper import utc_now, next_due_at
+from utils.helper import utc_now, next_due_at, next_in_window
 from dataclasses import dataclass, field
 import ui.roboeyes as r
 import pygame
@@ -153,19 +153,31 @@ class ReminderStore:
                     recurrence_seconds INTEGER
                 )"""
             )
+            # migrate older databases: optional active window (local time) for when a reminder may fire
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(reminders)")}
+            for column in ("active_days", "active_start", "active_end"):
+                if column not in columns:
+                    connection.execute(f"ALTER TABLE reminders ADD COLUMN {column} TEXT")
 
     def _connect(self):
         return sqlite3.connect(self.path, timeout=10)
 
-    def create(self, title, due_at, recurrence_seconds=None):
+    COLUMNS = "id, title, due_at, completed, recurrence_seconds, active_days, active_start, active_end"
+
+    def create(self, title, due_at, recurrence_seconds=None, active_days=None, active_start=None, active_end=None):
+        # push the due time forward into the active window, if one is set
+        due_at = next_in_window(due_at, active_days, active_start, active_end)
+        days_text = ",".join(str(day) for day in active_days) if active_days is not None else None
         with self.lock, self._connect() as connection:
-            print('+ Adding Reminder {} - due at {}{}'.format(
+            print('+ Adding Reminder {} - due at {}{}{}'.format(
                 title, due_at,
-                f' (recurring every {recurrence_seconds}s)' if recurrence_seconds else ''
+                f' (recurring every {recurrence_seconds}s)' if recurrence_seconds else '',
+                f' (active days {days_text}, {active_start or "any"}-{active_end or "any"})' if days_text or active_start else ''
             ))
             cursor = connection.execute(
-                "INSERT INTO reminders (title, due_at, recurrence_seconds) VALUES (?, ?, ?)",
-                (title, due_at, recurrence_seconds),
+                "INSERT INTO reminders (title, due_at, recurrence_seconds, active_days, active_start, active_end) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (title, due_at, recurrence_seconds, days_text, active_start, active_end),
             )
             reminder_id = cursor.lastrowid
         return self.get(reminder_id)
@@ -173,7 +185,7 @@ class ReminderStore:
     def get(self, reminder_id):
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT id, title, due_at, completed, recurrence_seconds FROM reminders WHERE id = ?",
+                f"SELECT {self.COLUMNS} FROM reminders WHERE id = ?",
                 (reminder_id,),
             ).fetchone()
         return self._as_dict(row) if row else None
@@ -181,17 +193,14 @@ class ReminderStore:
     def list(self):
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT id, title, due_at, completed, recurrence_seconds FROM reminders "
+                f"SELECT {self.COLUMNS} FROM reminders "
                 "WHERE completed = 0 ORDER BY due_at"
             ).fetchall()
         return [self._as_dict(row) for row in rows]
 
     def complete(self, reminder_id):
+        original = self.get(reminder_id)
         with self.lock, self._connect() as connection:
-            row = connection.execute(
-                "SELECT title, due_at, recurrence_seconds FROM reminders WHERE id = ?",
-                (reminder_id,),
-            ).fetchone()
             connection.execute(
                 "UPDATE reminders SET completed = 1 WHERE id = ?",
                 (reminder_id,),
@@ -200,11 +209,12 @@ class ReminderStore:
         completed_reminder = self.get(reminder_id)
         # for recurring reminders, create the next occurrence immediately after completing this one
         next_reminder = None
-        if row is not None:
-            title, due_at, recurrence_seconds = row
-            if recurrence_seconds:
-                next_due = next_due_at(due_at, recurrence_seconds)
-                next_reminder = self.create(title, next_due, recurrence_seconds)
+        if original is not None and original["recurrence_seconds"]:
+            next_due = next_due_at(original["due_at"], original["recurrence_seconds"])
+            next_reminder = self.create(
+                original["title"], next_due, original["recurrence_seconds"],
+                original["active_days"], original["active_start"], original["active_end"],
+            )
 
         return completed_reminder, next_reminder
 
@@ -241,6 +251,9 @@ class ReminderStore:
             "due_at": row[2],
             "completed": bool(row[3]),
             "recurrence_seconds": row[4],
+            "active_days": [int(day) for day in row[5].split(",")] if row[5] else None,
+            "active_start": row[6],
+            "active_end": row[7],
         }
 
 

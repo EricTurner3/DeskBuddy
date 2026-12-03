@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from core.events import REMINDER_DUE, REMINDER_COMPLETED, MOOD_CHANGED, REMINDER_CREATED
 import core.actions as actions
 import core.events as ev
-from core.rumble import PATTERNS as RUMBLE_PATTERNS
+from core.controller import PATTERNS as RUMBLE_PATTERNS
 
 DASHBOARD_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "dashboard.html")
 
@@ -71,7 +71,7 @@ router = Router()
 class APIHandler(BaseHTTPRequestHandler):
     store = None        # Reminder State
     mood_state = None   # RoboEyes Mood State
-    rumbler = None      # Controller rumble (may have no controller connected)
+    controller = None   # Game controller (may have none connected)
 
     def __str__(self):
         return f"{self.command} {self.path}"
@@ -143,6 +143,11 @@ def list_reminders(handler):
     optional "recurrence_seconds": if set, a new reminder is auto-created at
     (this reminder's due_at + recurrence_seconds) each time this one is completed.
     {"title": "Drink water", "delay_seconds": 3600, "recurrence_seconds": 3600}
+    optional "active_days" (0-6 or "mon".."sun") and "active_start"/"active_end"
+    ("HH:MM", DeskBuddy's local time) limit when it fires; due times outside
+    the window are pushed to the next opening.
+    {"title": "Drink water", "due_at": "2026-12-04T09:00:00-05:00", "recurrence_seconds": 3600,
+     "active_days": ["mon", "tue", "wed", "thu", "fri"], "active_start": "09:00", "active_end": "16:00"}
 '''
 @router.post("/reminders")
 def create_reminder(handler):
@@ -153,6 +158,9 @@ def create_reminder(handler):
         due_at=payload.get("due_at"),
         delay_seconds=payload.get("delay_seconds"),
         recurrence_seconds=payload.get("recurrence_seconds"),
+        active_days=payload.get("active_days"),
+        active_start=payload.get("active_start"),
+        active_end=payload.get("active_end"),
     )
     handler._send_json(201, reminder)
 
@@ -200,17 +208,17 @@ def rumble(handler):
 
 @router.get("/rumble")
 def rumble_status(handler):
-    rumbler = handler.rumbler
+    controller = handler.controller
     handler._send_json(200, {
-        "connected": bool(rumbler and rumbler.connected),
-        "controller": rumbler.joystick.get_name() if rumbler and rumbler.connected else None,
+        "connected": bool(controller and controller.connected),
+        "controller": controller.joystick.get_name() if controller and controller.connected else None,
         "patterns": list(RUMBLE_PATTERNS),
     })
 
-def run_api(store, mood_state, rumbler=None, host="0.0.0.0", port=8765):
+def run_api(store, mood_state, controller=None, host="0.0.0.0", port=8765):
     APIHandler.store = store # load the ReminderStore state so it can be referenced by other calls
     APIHandler.mood_state = mood_state # load the MoodState so it can be referenced by other calls
-    APIHandler.rumbler = rumbler # load the RumbleController so its status can be reported
+    APIHandler.controller = controller # load the Controller so its status can be reported
     server = ThreadingHTTPServer((host, port), APIHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print('* API Started on {}:{}'.format(host, port))
