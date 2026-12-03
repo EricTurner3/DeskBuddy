@@ -1,5 +1,6 @@
 import threading
 import sqlite3
+import os
 from utils.helper import utc_now, next_due_at
 from dataclasses import dataclass, field
 import ui.roboeyes as r
@@ -138,7 +139,7 @@ class EnergyState:
 
 
 class ReminderStore:
-    def __init__(self, path="reminders.db"):
+    def __init__(self, path=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reminders.db")):
         self.path = path
         self.lock = threading.Lock()
         with self._connect() as connection:
